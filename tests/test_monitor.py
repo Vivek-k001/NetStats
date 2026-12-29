@@ -11,12 +11,13 @@ from unittest.mock import MagicMock, patch
 import psutil
 import pytest
 
-from netstats.theme import DARK_THEME, LIGHT_THEME, get_system_theme, is_system_dark_mode
+from netstats.theme import DARK_THEME, LIGHT_THEME, get_system_theme, get_ui_fonts, is_system_dark_mode
 from installer.setup_app import compute_payload_size_bytes, format_size_mb, register_uninstall_entry
 from netstats.uninstaller import perform_uninstall
 
 from netstats.monitor import (
     WindowsAdapterMeta,
+    _parse_macos_hardware_ports,
     calculate_mbps,
     calculate_rates,
     classify_interface,
@@ -38,9 +39,11 @@ from netstats.speedtest import (
     parse_ipinfo_meta,
 )
 from netstats.tray import (
+    TrayManager,
     create_app_icon_image,
     create_tk_png_bytes,
     format_tray_tooltip,
+    is_tray_supported,
 )
 
 
@@ -380,3 +383,55 @@ class TestStartupOptimization:
         assert phases[:3] == ["connecting", "ping", "download"]
         assert runner.state.phase == "done"
         assert runner.state.download_mbps == 250.0
+
+
+class TestCrossPlatformSupport:
+    def test_macos_and_linux_system_theme_detection(self) -> None:
+        dark_res = SimpleNamespace(returncode=0, stdout="Dark\n", stderr="")
+        light_res = SimpleNamespace(returncode=1, stdout="", stderr="The domain/default pair does not exist")
+        with (
+            patch("netstats.theme.sys.platform", "darwin"),
+            patch("netstats.theme.subprocess.run", return_value=dark_res),
+        ):
+            assert is_system_dark_mode() is True
+            assert get_system_theme() == DARK_THEME
+
+        with (
+            patch("netstats.theme.sys.platform", "darwin"),
+            patch("netstats.theme.subprocess.run", return_value=light_res),
+        ):
+            assert is_system_dark_mode() is False
+            assert get_system_theme() == LIGHT_THEME
+
+        gnome_light = SimpleNamespace(returncode=0, stdout="'prefer-light'\n", stderr="")
+        with (
+            patch("netstats.theme.sys.platform", "linux"),
+            patch.dict("os.environ", {"GTK_THEME": ""}, clear=False),
+            patch("netstats.theme.shutil.which", return_value="/usr/bin/gsettings"),
+            patch("netstats.theme.subprocess.run", return_value=gnome_light),
+        ):
+            assert is_system_dark_mode() is False
+
+        assert len(get_ui_fonts()) == 2
+
+    def test_macos_and_linux_interface_classification(self) -> None:
+        sample = (
+            "Hardware Port: Wi-Fi\n"
+            "Device: en0\n"
+            "Ethernet Address: aa:bb:cc:dd:ee:ff\n\n"
+            "Hardware Port: USB 10/100/1000 LAN\n"
+            "Device: en7\n"
+            "Ethernet Address: 11:22:33:44:55:66\n"
+        )
+        mac_meta = _parse_macos_hardware_ports(sample)
+        assert classify_interface("en0", win_meta=mac_meta.get("en0")) == ("Wi-Fi", False)
+        assert classify_interface("en7", win_meta=mac_meta.get("en7")) == ("Ethernet", False)
+        assert classify_interface("wlp2s0") == ("Wi-Fi", False)
+        assert classify_interface("enx001122334455") == ("Ethernet", False)
+
+    def test_tray_graceful_fallback_when_pystray_unavailable(self) -> None:
+        idle = SpeedTestState("idle", 0.0, None, None, 0.0, None, None, None, None, (), (), None)
+        with patch("netstats.tray.pystray", None):
+            assert is_tray_supported() is False
+            mgr = TrayManager(lambda: None, lambda: None, lambda: None)
+            assert mgr.start(idle, "eth0", "Ethernet") is False
