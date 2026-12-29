@@ -5,6 +5,7 @@ from __future__ import annotations
 import http.client
 import socket
 import ssl
+import sys
 from types import SimpleNamespace
 from unittest.mock import MagicMock, patch
 
@@ -256,16 +257,22 @@ class TestSystemThemeDetection:
     def test_system_theme_follows_apps_use_light_theme(self) -> None:
         key_ctx = MagicMock()
         key_ctx.__enter__.return_value = key_ctx
+        fake_winreg = SimpleNamespace(
+            HKEY_CURRENT_USER=object(),
+            OpenKey=MagicMock(return_value=key_ctx),
+            QueryValueEx=MagicMock(return_value=(0, 4)),
+        )
         with (
-            patch("netstats.theme.winreg.OpenKey", return_value=key_ctx),
-            patch("netstats.theme.winreg.QueryValueEx", return_value=(0, 4)),
+            patch("netstats.theme.sys.platform", "win32"),
+            patch("netstats.theme.winreg", fake_winreg),
         ):
             assert is_system_dark_mode() is True
             assert get_system_theme() == DARK_THEME
 
+        fake_winreg.QueryValueEx.return_value = (1, 4)
         with (
-            patch("netstats.theme.winreg.OpenKey", return_value=key_ctx),
-            patch("netstats.theme.winreg.QueryValueEx", return_value=(1, 4)),
+            patch("netstats.theme.sys.platform", "win32"),
+            patch("netstats.theme.winreg", fake_winreg),
         ):
             assert is_system_dark_mode() is False
             assert get_system_theme() == LIGHT_THEME
@@ -281,6 +288,7 @@ class TestInstallerAndUninstaller:
         assert total == 2 * 1024 * 1024 + 1024
         assert format_size_mb(total) == "2.0 MB"
 
+    @pytest.mark.skipif(sys.platform != "win32", reason="Windows-only installer registry and shortcuts")
     def test_register_uninstall_and_perform_uninstall(self, tmp_path) -> None:
         install_dir = tmp_path / "NetStats"
         install_dir.mkdir()
