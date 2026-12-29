@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+import http.client
 import socket
+import ssl
 from types import SimpleNamespace
 from unittest.mock import MagicMock, patch
 
@@ -27,6 +29,7 @@ from netstats.monitor import (
 )
 from netstats.speedtest import (
     NetworkMeta,
+    SpeedTestRunner,
     SpeedTestState,
     compute_ping_and_jitter,
     compute_sustained_mbps,
@@ -128,6 +131,35 @@ class TestSpeedTestEngineHelpers:
         samples = [10.0, 20.0, 100.0, 120.0, 140.0, 160.0, 180.0, 200.0]
         assert compute_sustained_mbps(samples) == pytest.approx(150.0)
 
+    def test_measure_ping_recovers_from_transient_disconnect_and_timeout(self) -> None:
+        runner = SpeedTestRunner()
+
+        class FlakyConn:
+            def __init__(self, fail_on_calls: set[int]) -> None:
+                self.calls = 0
+                self.fail_on = fail_on_calls
+
+            def request(self, *_args, **_kwargs) -> None:
+                self.calls += 1
+                if self.calls in self.fail_on:
+                    raise http.client.RemoteDisconnected("transient drop")
+
+            def getresponse(self):
+                return SimpleNamespace(read=lambda: b"")
+
+            def close(self) -> None:
+                pass
+
+        warm = FlakyConn({2})
+        replacement = FlakyConn(set())
+        with patch("netstats.speedtest._FastHTTPSConnection", return_value=replacement):
+            ping_ms, jitter_ms, prefer_v4 = runner._measure_ping(
+                ssl.create_default_context(), warm_conn=warm, prefer_ipv4=False  # type: ignore[arg-type]
+            )
+        assert ping_ms is not None and ping_ms >= 0.0
+        assert jitter_ms is not None and jitter_ms >= 0.0
+        assert prefer_v4 is True
+
 
 class TestInterfaceClassificationAndDiscovery:
     def test_classify_wifi_by_windows_metadata_and_name(self) -> None:
@@ -199,12 +231,12 @@ class TestTrayHelpers:
             server_code="MAA",
             distance_km=517.0,
         )
-        idle = SpeedTestState("idle", 0.0, None, None, 0.0, None, None, meta)
+        idle = SpeedTestState("idle", 0.0, None, None, 0.0, None, None, None, None, (), (), meta)
         tip_idle = format_tray_tooltip(idle, "A" * 120, "Wi-Fi")
         assert len(tip_idle) <= 120
         assert "Reliance Jio" in tip_idle
 
-        done = SpeedTestState("done", 1.0, 68.4, 5.2, 0.0, 321.4, 12.8, meta)
+        done = SpeedTestState("done", 1.0, 68.4, 5.2, 0.0, 321.4, 12.8, 350.0, 15.0, (321.4,), (12.8,), meta)
         tip_done = format_tray_tooltip(done, "Ethernet 2", "Ethernet")
         assert len(tip_done) <= 120
         assert "321.4" in tip_done
@@ -284,3 +316,67 @@ class TestInstallerAndUninstaller:
             assert not sm_dir.exists()
             assert not ico_path.exists()
             assert not exe_path.exists()
+
+
+class TestStartupOptimization:
+    def test_happy_eyeballs_connect_wins_on_faster_family_when_primary_stalls(self) -> None:
+        import socket as std_socket
+        import time as std_time
+        from netstats.speedtest import _FastHTTPSConnection, _invalidate_dns_cache
+
+        _invalidate_dns_cache("example.test", 443)
+        fake_infos = [
+            (std_socket.AF_INET6, std_socket.SOCK_STREAM, 6, "", ("2001:db8::1", 443, 0, 0)),
+            (std_socket.AF_INET, std_socket.SOCK_STREAM, 6, "", ("192.0.2.1", 443)),
+        ]
+        winner_sock = MagicMock()
+
+        def fake_single(self, family, socktype, proto, sockaddr):
+            if family == std_socket.AF_INET6:
+                std_time.sleep(0.5)
+                raise OSError("ipv6 stalled")
+            return winner_sock
+
+        conn = _FastHTTPSConnection("example.test", timeout=2.0, connect_timeout=1.5)
+        with (
+            patch("netstats.speedtest.socket.getaddrinfo", return_value=fake_infos),
+            patch.object(_FastHTTPSConnection, "_connect_single", fake_single),
+        ):
+            t0 = std_time.perf_counter()
+            conn.connect()
+            elapsed = std_time.perf_counter() - t0
+
+        assert conn.sock is winner_sock
+        assert conn.connected_ipv4 is True
+        assert elapsed < 0.35
+
+    def test_runner_skips_blocking_meta_when_initial_meta_cached(self) -> None:
+        from netstats.speedtest import SpeedTestRunner
+
+        meta = NetworkMeta(
+            isp="Test ISP",
+            asn="AS123",
+            client_ip="1.2.3.4",
+            client_location="City, IN",
+            server_location="Chennai, IN",
+            server_code="MAA",
+            distance_km=100.0,
+        )
+        runner = SpeedTestRunner()
+        runner.set_initial_meta(meta)
+        phases: list[str] = []
+        runner._on_update = lambda st: phases.append(st.phase)
+
+        with (
+            patch.object(runner, "_fetch_meta_and_warm_conn") as mock_meta,
+            patch.object(runner, "_measure_ping", return_value=(42.0, 4.0, True)),
+            patch.object(runner, "_measure_download", return_value=(250.0, 290.0, (250.0,))),
+            patch.object(runner, "_measure_upload", return_value=(25.0, 30.0, (25.0,))),
+        ):
+            runner.start()
+            runner._thread.join(timeout=2.0)
+
+        mock_meta.assert_not_called()
+        assert phases[:3] == ["connecting", "ping", "download"]
+        assert runner.state.phase == "done"
+        assert runner.state.download_mbps == 250.0
