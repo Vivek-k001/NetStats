@@ -8,6 +8,10 @@
   A fast, lightweight desktop speed test app for Windows. Click <b>Start</b> to check your download, upload, ping, ISP, and nearest node.
 </p>
 
+<p align="center">
+  <img src="assets/preview.png" width="420" alt="NetStats working screenshot">
+</p>
+
 ## Features
 
 - Round **Start** button with a smooth 60 FPS progress ring
@@ -21,6 +25,5 @@
 ## Windows EXE Download
 
 - [**Download NetStats.exe**](https://github.com/Vivek-k001/NetStats/releases/latest/download/NetStats.exe) — Standalone Windows EXE
-- [**Download NetStats-Setup.exe**](https://github.com/Vivek-k001/NetStats/releases/latest/download/NetStats-Setup.exe) — Windows installer (shortcuts & uninstall)
 
 All releases are available on the [Releases](https://github.com/Vivek-k001/NetStats/releases/latest) page.
