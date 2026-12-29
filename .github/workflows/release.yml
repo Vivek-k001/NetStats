@@ -1,0 +1,120 @@
+name: Build and Release
+
+on:
+  push:
+    branches: [main]
+    tags: ["v*"]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build-windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: "pip"
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements-dev.txt pyinstaller
+      - name: Verify Tkinter and run tests
+        run: |
+          python -c "import tkinter; print('Tk', tkinter.TkVersion)"
+          pytest -v
+      - name: Build Windows EXE
+        run: |
+          python scripts/make_icons.py
+          pyinstaller --noconfirm --clean netstats.spec
+      - uses: actions/upload-artifact@v4
+        with:
+          name: netstats-windows
+          path: dist/NetStats.exe
+          if-no-files-found: error
+
+  build-linux:
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install system Tk packages
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y python3-tk python3-venv python3-dev
+      - name: Create venv and install dependencies
+        run: |
+          python3 -m venv .venv
+          .venv/bin/pip install --upgrade pip
+          .venv/bin/pip install -r requirements-dev.txt pyinstaller
+      - name: Verify Tkinter and run tests
+        run: |
+          .venv/bin/python -c "import tkinter; print('Tk', tkinter.TkVersion)"
+          .venv/bin/pytest -v
+      - name: Build Linux tar.gz
+        run: |
+          .venv/bin/python scripts/make_icons.py
+          .venv/bin/pyinstaller --noconfirm --clean netstats.spec
+          chmod +x dist/NetStats
+          tar -czf dist/NetStats-Linux.tar.gz -C dist NetStats
+      - uses: actions/upload-artifact@v4
+        with:
+          name: netstats-linux
+          path: dist/NetStats-Linux.tar.gz
+          if-no-files-found: error
+
+  build-macos:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: "pip"
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements-dev.txt pyinstaller pyobjc-framework-Cocoa
+      - name: Verify Tkinter and run tests
+        run: |
+          python -c "import tkinter; print('Tk', tkinter.TkVersion)"
+          pytest -v
+      - name: Build macOS DMG
+        run: |
+          python scripts/make_icons.py
+          pyinstaller --noconfirm --clean netstats.spec
+          hdiutil create -volname "NetStats" -srcfolder dist/NetStats.app -ov -format UDZO dist/NetStats-macOS.dmg
+      - uses: actions/upload-artifact@v4
+        with:
+          name: netstats-macos
+          path: dist/NetStats-macOS.dmg
+          if-no-files-found: error
+
+  release:
+    needs: [build-windows, build-linux, build-macos]
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: release-assets
+          merge-multiple: true
+      - name: Verify release assets
+        run: ls -lh release-assets
+      - name: Publish GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          name: NetStats ${{ github.ref_name }}
+          body: |
+            - Cross-platform support for Windows, Linux (Ubuntu), and macOS
+            - System Dark/Light theme sync, Wi-Fi/Ethernet detection, and safe tray fallback across platforms
+
+            Downloads:
+            - `NetStats.exe` — Windows standalone executable
+            - `NetStats-Linux.tar.gz` — Linux binary archive (`tar -xzf NetStats-Linux.tar.gz && ./NetStats`)
+            - `NetStats-macOS.dmg` — macOS disk image (`NetStats.app`)
+          files: release-assets/*

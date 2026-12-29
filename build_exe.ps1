@@ -16,10 +16,9 @@ if (-not (Test-Path $VenvPython)) {
 }
 
 New-Item -ItemType Directory -Force -Path (Join-Path $ProjectRoot "build") | Out-Null
-$IconPath = Join-Path $ProjectRoot "build\netstats.ico"
 
 Write-Host "Generating application icon..."
-& $VenvPython -c "from netstats.tray import create_app_icon_image; img = create_app_icon_image(128); img.save(r'$IconPath', format='ICO', sizes=[(16,16),(24,24),(32,32),(48,48),(64,64),(128,128)])"
+& $VenvPython scripts\make_icons.py
 if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
 $ExePath = Join-Path $ProjectRoot "dist\NetStats.exe"
