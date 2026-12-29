@@ -1,6 +1,6 @@
 <#
 .SYNOPSIS
-    Build standalone NetStats.exe and NetStats-Setup.exe installer with PyInstaller.
+    Build standalone NetStats.exe with PyInstaller.
 #>
 $ErrorActionPreference = "Stop"
 
@@ -24,37 +24,26 @@ if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
 $ExePath = Join-Path $ProjectRoot "dist\NetStats.exe"
 $SetupPath = Join-Path $ProjectRoot "dist\NetStats-Setup.exe"
+if (Test-Path $SetupPath) {
+    Remove-Item -Force $SetupPath -ErrorAction SilentlyContinue
+}
 
-foreach ($Target in @($ExePath, $SetupPath)) {
-    $ProcName = [System.IO.Path]::GetFileNameWithoutExtension($Target)
-    $Running = Get-Process -Name $ProcName -ErrorAction SilentlyContinue | Where-Object { $_.Path -eq $Target }
-    if ($Running) {
-        Write-Host "Stopping running $ProcName.exe instance before rebuilding..."
-        $Running | Stop-Process -Force
-        Start-Sleep -Milliseconds 400
-    }
+$ProcName = [System.IO.Path]::GetFileNameWithoutExtension($ExePath)
+$Running = Get-Process -Name $ProcName -ErrorAction SilentlyContinue | Where-Object { $_.Path -eq $ExePath }
+if ($Running) {
+    Write-Host "Stopping running $ProcName.exe instance before rebuilding..."
+    $Running | Stop-Process -Force
+    Start-Sleep -Milliseconds 400
 }
 
 Write-Host "Building NetStats.exe..."
 & $VenvPython -m PyInstaller --noconfirm --clean netstats.spec
 if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
-if (-not (Test-Path $ExePath)) {
-    Write-Error "Expected executable not found at $ExePath"
-    exit 1
-}
-
-Write-Host "Building NetStats-Setup.exe installer..."
-& $VenvPython -m PyInstaller --noconfirm --clean installer.spec
-if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-
-if (Test-Path $SetupPath) {
+if (Test-Path $ExePath) {
     $ExeMB = [math]::Round((Get-Item $ExePath).Length / 1MB, 2)
-    $SetupMB = [math]::Round((Get-Item $SetupPath).Length / 1MB, 2)
-    Write-Host "Build succeeded:"
-    Write-Host "  App:       $ExePath ($ExeMB MB)"
-    Write-Host "  Installer: $SetupPath ($SetupMB MB)"
+    Write-Host "Build succeeded: $ExePath ($ExeMB MB)"
 } else {
-    Write-Error "Expected installer not found at $SetupPath"
+    Write-Error "Expected executable not found at $ExePath"
     exit 1
 }
