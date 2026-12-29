@@ -5,9 +5,15 @@ from __future__ import annotations
 import ctypes
 import sys
 import threading
-from typing import Callable, Optional
+from typing import TYPE_CHECKING, Any, Callable, Optional
 
-import pystray
+try:
+    import pystray
+except Exception:  # pragma: no cover - headless Linux/CI fallback
+    pystray = None  # type: ignore[assignment]
+
+if TYPE_CHECKING:
+    import pystray as _pystray_types
 
 from .icon import create_app_icon_image, create_tk_png_bytes
 from .monitor import format_mbps_value
@@ -70,7 +76,12 @@ def format_tray_tooltip(
     return tip[:120]
 
 
-def _is_tray_menu_open(icon: pystray.Icon) -> bool:
+def is_tray_supported() -> bool:
+    """Return True if pystray imported cleanly on the active desktop environment."""
+    return pystray is not None
+
+
+def _is_tray_menu_open(icon: Any) -> bool:
     """Return True on Windows when the tray icon's popup menu is currently tracked."""
     if _user32 is None:
         return False
@@ -116,35 +127,50 @@ class TrayManager:
         with self._lock:
             return self._icon is not None
 
-    def start(self, initial_state: SpeedTestState, iface_name: str, iface_kind: str) -> None:
-        """Start a fresh detached tray icon if not already running."""
+    def start(self, initial_state: SpeedTestState, iface_name: str, iface_kind: str) -> bool:
+        """Start a fresh detached tray icon if supported on this desktop."""
+        if pystray is None:
+            return False
+
         with self._lock:
             if self._icon is not None:
                 self._state = initial_state
                 self._iface_name = iface_name
                 self._iface_kind = iface_kind
-                return
+                return True
             self._state = initial_state
             self._iface_name = iface_name
             self._iface_kind = iface_kind
             self._last_menu_signature = self._menu_signature(initial_state, iface_name, iface_kind)
             self._ready_event.clear()
 
-            icon = pystray.Icon(
-                name="NetStats",
-                icon=create_app_icon_image(64),
-                title=format_tray_tooltip(initial_state, iface_name, iface_kind),
-                menu=self._build_menu(),
-            )
+            try:
+                icon = pystray.Icon(
+                    name="NetStats",
+                    icon=create_app_icon_image(64),
+                    title=format_tray_tooltip(initial_state, iface_name, iface_kind),
+                    menu=self._build_menu(),
+                )
+            except Exception:
+                return False
             self._icon = icon
 
-        def _setup(tray_icon: pystray.Icon) -> None:
+        def _setup(tray_icon: Any) -> None:
             try:
                 tray_icon.visible = True
+            except Exception:
+                pass
             finally:
                 self._ready_event.set()
 
-        icon.run_detached(setup=_setup)
+        try:
+            icon.run_detached(setup=_setup)
+            return True
+        except Exception:
+            with self._lock:
+                if self._icon is icon:
+                    self._icon = None
+            return False
 
     def stop(self) -> None:
         """Stop and destroy the active tray icon cleanly."""
@@ -209,20 +235,20 @@ class TrayManager:
             iface_kind,
         )
 
-    def _status_label(self, _item: pystray.MenuItem) -> str:
+    def _status_label(self, _item: Any) -> str:
         with self._lock:
             st = self._state
         if st is None:
-            return "Ready — click Run Speed Test"
+            return "Ready — click Start to test"
         if st.is_running:
             return f"Testing ({st.phase})… {format_mbps_value(st.live_mbps)} Mbps"
         if st.download_mbps is not None or st.upload_mbps is not None:
             dl = format_mbps_value(st.download_mbps or 0.0)
             ul = format_mbps_value(st.upload_mbps or 0.0)
             return f"Last: ↓ {dl} Mbps   ↑ {ul} Mbps"
-        return "Ready — press GO to test"
+        return "Ready — click Start to test"
 
-    def _meta_label(self, _item: pystray.MenuItem) -> str:
+    def _meta_label(self, _item: Any) -> str:
         with self._lock:
             st = self._state
             name = self._iface_name
@@ -232,13 +258,13 @@ class TrayManager:
             return f"{isp} ({kind}: {name})"
         return f"{isp}"
 
-    def _handle_open(self, _icon: pystray.Icon, _item: pystray.MenuItem) -> None:
+    def _handle_open(self, _icon: Any, _item: Any) -> None:
         self._on_open_window()
 
-    def _handle_run(self, _icon: pystray.Icon, _item: pystray.MenuItem) -> None:
+    def _handle_run(self, _icon: Any, _item: Any) -> None:
         self._on_run_test()
 
-    def _handle_quit(self, _icon: pystray.Icon, _item: pystray.MenuItem) -> None:
+    def _handle_quit(self, _icon: Any, _item: Any) -> None:
         self._on_quit()
 
     def _build_menu(self) -> pystray.Menu:

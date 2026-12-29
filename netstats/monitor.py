@@ -4,7 +4,10 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 import ipaddress
+from pathlib import Path
+import shutil
 import socket
+import subprocess
 import sys
 import threading
 import time
@@ -76,6 +79,7 @@ _ETHERNET_TOKENS = (
     "enp",
     "eno",
     "ens",
+    "enx",
     "rndis",
     "usb",
     "gigabit",
@@ -266,6 +270,66 @@ def _query_windows_adapter_metadata() -> dict[str, WindowsAdapterMeta]:
     return result
 
 
+def _query_linux_adapter_metadata(iface_names: set[str]) -> dict[str, WindowsAdapterMeta]:
+    """Detect Linux wireless vs wired adapters via sysfs (/sys/class/net/<name>)."""
+    result: dict[str, WindowsAdapterMeta] = {}
+    for name in iface_names:
+        net_dir = Path("/sys/class/net") / name
+        if (net_dir / "wireless").exists() or (net_dir / "phy80211").exists():
+            result[name] = WindowsAdapterMeta(media_subtype=2, pnp_instance_id="")
+        elif (net_dir / "device").exists():
+            result[name] = WindowsAdapterMeta(media_subtype=1, pnp_instance_id="")
+    return result
+
+
+def _parse_macos_hardware_ports(output: str) -> dict[str, WindowsAdapterMeta]:
+    """Parse `networksetup -listallhardwareports` into device -> WindowsAdapterMeta."""
+    result: dict[str, WindowsAdapterMeta] = {}
+    current_port = ""
+    for raw_line in output.splitlines():
+        line = raw_line.strip()
+        if line.startswith("Hardware Port:"):
+            current_port = line.split(":", 1)[1].strip().lower()
+        elif line.startswith("Device:"):
+            device = line.split(":", 1)[1].strip()
+            if not device or not current_port:
+                continue
+            if "wi-fi" in current_port or "airport" in current_port:
+                result[device] = WindowsAdapterMeta(media_subtype=2, pnp_instance_id="")
+            elif any(tok in current_port for tok in ("ethernet", "thunderbolt", "usb", "lan")):
+                result[device] = WindowsAdapterMeta(media_subtype=1, pnp_instance_id="")
+            current_port = ""
+    return result
+
+
+def _query_macos_adapter_metadata() -> dict[str, WindowsAdapterMeta]:
+    if not shutil.which("networksetup"):
+        return {}
+    try:
+        res = subprocess.run(
+            ["networksetup", "-listallhardwareports"],
+            capture_output=True,
+            text=True,
+            timeout=2.0,
+            check=False,
+        )
+        if res.returncode == 0 and res.stdout:
+            return _parse_macos_hardware_ports(res.stdout)
+    except Exception:
+        pass
+    return {}
+
+
+def _query_platform_adapter_metadata(iface_names: set[str]) -> dict[str, WindowsAdapterMeta]:
+    if sys.platform == "win32":
+        return _query_windows_adapter_metadata()
+    if sys.platform.startswith("linux"):
+        return _query_linux_adapter_metadata(iface_names)
+    if sys.platform == "darwin":
+        return _query_macos_adapter_metadata()
+    return {}
+
+
 def get_default_route_ips() -> set[str]:
     """Return outbound local IPs chosen by OS routing table without sending traffic."""
     ips: set[str] = set()
@@ -336,6 +400,9 @@ def classify_interface(
         return "Wi-Fi", False
 
     if any(token in lowered for token in _ETHERNET_TOKENS):
+        return "Ethernet", False
+
+    if win_meta is not None and win_meta.media_subtype == 1:
         return "Ethernet", False
 
     return "Other", False
@@ -459,7 +526,7 @@ class NetworkMonitor:
     def _refresh_win_meta_if_needed(self, iface_names: set[str]) -> dict[str, WindowsAdapterMeta]:
         key_set = frozenset(iface_names)
         if key_set != self._known_iface_keys:
-            self._win_meta_cache = _query_windows_adapter_metadata()
+            self._win_meta_cache = _query_platform_adapter_metadata(iface_names)
             self._known_iface_keys = key_set
         return self._win_meta_cache
 

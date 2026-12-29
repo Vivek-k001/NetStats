@@ -34,8 +34,9 @@ from .theme import (
     configure_windows_titlebar,
     enable_windows_dpi_awareness,
     get_system_theme,
+    get_ui_fonts,
 )
-from .tray import TrayManager
+from .tray import TrayManager, is_tray_supported
 
 
 _IDLE_POLL_MS = 200
@@ -168,6 +169,7 @@ class NetStatsApp:
         self.root.title(__app_name__)
         self.root.configure(bg=self._palette.bg)
         self.root.resizable(False, False)
+        self._sans_font, self._mono_font = get_ui_fonts(self.root)
 
         self._window_icon: Optional[tk.PhotoImage] = None
         self._header_logo: Optional[tk.PhotoImage] = None
@@ -274,15 +276,15 @@ class NetStatsApp:
             self._logo_lbl = None
 
         self._title_lbl = tk.Label(
-            self._header_left, text=__app_name__, font=("Segoe UI", 13, "bold")
+            self._header_left, text=__app_name__, font=(self._sans_font, 13, "bold")
         )
         self._title_lbl.pack(side="left")
 
-        self._badge_dot = tk.Label(self._header_left, text="●", font=("Segoe UI", 8))
+        self._badge_dot = tk.Label(self._header_left, text="●", font=(self._sans_font, 8))
         self._badge_dot.pack(side="left", padx=(10, 4))
 
         self._header_iface_lbl = tk.Label(
-            self._header_left, textvariable=self.header_iface_var, font=("Segoe UI", 9)
+            self._header_left, textvariable=self.header_iface_var, font=(self._sans_font, 9)
         )
         self._header_iface_lbl.pack(side="left")
 
@@ -292,7 +294,7 @@ class NetStatsApp:
             values=[self.AUTO_LABEL],
             state="readonly",
             style="App.TCombobox",
-            font=("Segoe UI", 9),
+            font=(self._sans_font, 9),
             width=22,
         )
         self.iface_combo.pack(side="right")
@@ -326,10 +328,10 @@ class NetStatsApp:
             image=self._ring_renderer.get_static_photo(False, self._palette.primary_red),
         )
         self._go_main_text_id = self.go_canvas.create_text(
-            cx, cx - 8, text="Start", font=("Segoe UI", 22, "bold")
+            cx, cx - 8, text="Start", font=(self._sans_font, 22, "bold")
         )
         self._go_sub_text_id = self.go_canvas.create_text(
-            cx, cx + 22, text="Run speed test", font=("Segoe UI", 8)
+            cx, cx + 22, text="Run speed test", font=(self._sans_font, 8)
         )
 
         self.go_canvas.bind("<Button-1>", self._on_go_clicked)
@@ -342,17 +344,17 @@ class NetStatsApp:
         self._step_labels: dict[str, tk.Label] = {}
         for idx, (key, title) in enumerate((("ping", "Ping"), ("download", "Down"), ("upload", "Up"))):
             if idx > 0:
-                sep = tk.Label(self._steps_row, text="›", font=("Segoe UI", 9))
+                sep = tk.Label(self._steps_row, text="›", font=(self._sans_font, 9))
                 sep.pack(side="left", padx=4)
                 self._step_labels[f"_sep_{idx}"] = sep
-            lbl = tk.Label(self._steps_row, text=title, font=("Segoe UI", 9))
+            lbl = tk.Label(self._steps_row, text=title, font=(self._sans_font, 9))
             lbl.pack(side="left")
             self._step_labels[key] = lbl
 
         self._status_lbl = tk.Label(
             self._dial_col,
             textvariable=self.status_var,
-            font=("Segoe UI", 8),
+            font=(self._sans_font, 8),
             anchor="w",
             wraplength=172,
             justify="left",
@@ -394,13 +396,13 @@ class NetStatsApp:
         self._chart_header.grid_columnconfigure(0, weight=1)
 
         self._chart_title_lbl = tk.Label(
-            self._chart_header, text="Live throughput", font=("Segoe UI", 8), anchor="w"
+            self._chart_header, text="Live throughput", font=(self._sans_font, 8), anchor="w"
         )
         self._chart_title_lbl.grid(row=0, column=0, sticky="w")
 
         self._chart_scale_var = tk.StringVar(value="")
         self._chart_scale_lbl = tk.Label(
-            self._chart_header, textvariable=self._chart_scale_var, font=("Consolas", 8), anchor="e"
+            self._chart_header, textvariable=self._chart_scale_var, font=(self._mono_font, 8), anchor="e"
         )
         self._chart_scale_lbl.grid(row=0, column=1, sticky="e")
 
@@ -442,7 +444,7 @@ class NetStatsApp:
             text="Run & show speed in System Tray (Background)",
             variable=self.tray_var,
             command=self._on_tray_toggled,
-            font=("Segoe UI", 9),
+            font=(self._sans_font, 9),
             highlightthickness=0,
             bd=0,
             cursor="hand2",
@@ -453,7 +455,7 @@ class NetStatsApp:
         self._tray_hint_lbl = tk.Label(
             self._tray_col,
             textvariable=self.tray_hint_var,
-            font=("Segoe UI", 8),
+            font=(self._sans_font, 8),
             anchor="w",
             padx=20,
         )
@@ -463,7 +465,7 @@ class NetStatsApp:
             self._footer,
             textvariable=self.copy_btn_var,
             command=self._copy_results,
-            font=("Segoe UI", 9),
+            font=(self._sans_font, 9),
             relief="flat",
             bd=0,
             padx=12,
@@ -490,22 +492,22 @@ class NetStatsApp:
         left = tk.Frame(frame)
         left.grid(row=0, column=0, sticky="w")
 
-        dot = tk.Label(left, text="●", font=("Segoe UI", 8))
+        dot = tk.Label(left, text="●", font=(self._sans_font, 8))
         dot.pack(side="left", padx=(0, 6))
 
-        name_lbl = tk.Label(left, text=label, font=("Segoe UI", 10))
+        name_lbl = tk.Label(left, text=label, font=(self._sans_font, 10))
         name_lbl.pack(side="left")
 
-        sub_lbl = tk.Label(frame, textvariable=sub_var, font=("Segoe UI", 8))
+        sub_lbl = tk.Label(frame, textvariable=sub_var, font=(self._sans_font, 8))
         sub_lbl.grid(row=1, column=0, sticky="w", padx=(14, 0))
 
         right = tk.Frame(frame)
         right.grid(row=0, column=1, rowspan=2, sticky="e")
 
-        val_lbl = tk.Label(right, textvariable=val_var, font=("Consolas", 19, "bold"), anchor="e")
+        val_lbl = tk.Label(right, textvariable=val_var, font=(self._mono_font, 19, "bold"), anchor="e")
         val_lbl.pack(side="left")
 
-        unit_lbl = tk.Label(right, text=f" {unit}", font=("Segoe UI", 9), anchor="s")
+        unit_lbl = tk.Label(right, text=f" {unit}", font=(self._sans_font, 9), anchor="s")
         unit_lbl.pack(side="left", anchor="s", pady=(0, 3))
 
         return frame, left, dot, accent_attr, name_lbl, sub_lbl, val_lbl, unit_lbl, right
@@ -522,13 +524,13 @@ class NetStatsApp:
         cell = tk.Frame(parent)
         cell.grid(row=0, column=col, sticky="nsew")
 
-        title_lbl = tk.Label(cell, text=title, font=("Segoe UI", 8), anchor="w")
+        title_lbl = tk.Label(cell, text=title, font=(self._sans_font, 8), anchor="w")
         title_lbl.pack(fill="x")
 
         val_lbl = tk.Label(
             cell,
             textvariable=val_var,
-            font=("Segoe UI", 9, "bold"),
+            font=(self._sans_font, 9, "bold"),
             anchor="w",
             wraplength=185,
             justify="left",
@@ -537,7 +539,7 @@ class NetStatsApp:
 
         sub_lbl: Optional[tk.Label] = None
         if sub_var is not None:
-            sub_lbl = tk.Label(cell, textvariable=sub_var, font=("Consolas", 8), anchor="w")
+            sub_lbl = tk.Label(cell, textvariable=sub_var, font=(self._mono_font, 8), anchor="w")
             sub_lbl.pack(fill="x")
 
         return cell, title_lbl, val_lbl, fg_attr, sub_lbl
@@ -622,7 +624,7 @@ class NetStatsApp:
         self.root.option_add("*TCombobox*Listbox.foreground", pal.text)
         self.root.option_add("*TCombobox*Listbox.selectBackground", pal.primary_red_soft)
         self.root.option_add("*TCombobox*Listbox.selectForeground", pal.primary_red)
-        self.root.option_add("*TCombobox*Listbox.font", ("Segoe UI", 9))
+        self.root.option_add("*TCombobox*Listbox.font", (self._sans_font, 9))
 
         self.tray_check.configure(
             fg=pal.text,
@@ -638,6 +640,7 @@ class NetStatsApp:
             activebackground=pal.ctrl_hover,
             activeforeground=pal.text,
             disabledforeground=pal.dim,
+            highlightbackground=pal.card_bg,
         )
 
         self._update_badge_color()
@@ -766,11 +769,11 @@ class NetStatsApp:
         for idx, key in enumerate(order):
             lbl = self._step_labels[key]
             if phase == "done" or (active_idx > idx):
-                lbl.configure(text=names[key], fg=pal.ul_emerald, font=("Segoe UI", 9, "bold"))
+                lbl.configure(text=names[key], fg=pal.ul_emerald, font=(self._sans_font, 9, "bold"))
             elif active_idx == idx:
-                lbl.configure(text=names[key], fg=colors[key], font=("Segoe UI", 9, "bold"))
+                lbl.configure(text=names[key], fg=colors[key], font=(self._sans_font, 9, "bold"))
             else:
-                lbl.configure(text=names[key], fg=pal.muted, font=("Segoe UI", 9))
+                lbl.configure(text=names[key], fg=pal.muted, font=(self._sans_font, 9))
 
     def _draw_static_ring(self, st: SpeedTestState) -> None:
         pal = self._palette
@@ -790,7 +793,7 @@ class NetStatsApp:
         photo = self._ring_renderer.get_static_photo(self._circle_hovered, color)
         self.go_canvas.itemconfigure(self._ring_img_id, image=photo)
         self.go_canvas.itemconfigure(
-            self._go_main_text_id, text=main_txt, font=("Segoe UI", 21, "bold")
+            self._go_main_text_id, text=main_txt, font=(self._sans_font, 21, "bold")
         )
         self.go_canvas.itemconfigure(self._go_sub_text_id, text=sub_txt)
 
@@ -823,7 +826,7 @@ class NetStatsApp:
                 h // 2,
                 text="Throughput curve appears during test",
                 fill=pal.dim,
-                font=("Segoe UI", 8),
+                font=(self._sans_font, 8),
             )
             return
 
@@ -940,7 +943,7 @@ class NetStatsApp:
 
     def _go_text_for_done(self) -> None:
         self.go_canvas.itemconfigure(
-            self._go_main_text_id, text="Again", font=("Segoe UI", 21, "bold")
+            self._go_main_text_id, text="Again", font=(self._sans_font, 21, "bold")
         )
         self.go_canvas.itemconfigure(self._go_sub_text_id, text="Run new test")
 
@@ -957,7 +960,7 @@ class NetStatsApp:
             self.go_canvas.itemconfigure(self._ring_img_id, image=photo)
             main_txt = "Wait" if st.phase == "connecting" else "Ping"
             sub_txt = "Stop" if st.phase == "ping" else "Waking link"
-            self.go_canvas.itemconfigure(self._go_main_text_id, text=main_txt, font=("Segoe UI", 19, "bold"))
+            self.go_canvas.itemconfigure(self._go_main_text_id, text=main_txt, font=(self._sans_font, 19, "bold"))
             self.go_canvas.itemconfigure(self._go_sub_text_id, text=sub_txt)
             return
 
@@ -988,7 +991,7 @@ class NetStatsApp:
             span = max(4.0, self._anim_progress * 360.0)
             photo = self._ring_renderer.render_arc_frame(-90.0, span, color)
             self.go_canvas.itemconfigure(self._ring_img_id, image=photo)
-            self.go_canvas.itemconfigure(self._go_main_text_id, text=smooth_val, font=("Segoe UI", 21, "bold"))
+            self.go_canvas.itemconfigure(self._go_main_text_id, text=smooth_val, font=(self._sans_font, 21, "bold"))
             self.go_canvas.itemconfigure(self._go_sub_text_id, text=sub_txt)
             return
 
@@ -1103,15 +1106,21 @@ class NetStatsApp:
 
     def _on_tray_toggled(self) -> None:
         enabled = bool(self.tray_var.get())
-        self._tray_enabled = enabled
         if enabled:
-            self.tray_hint_var.set("Closing or minimizing keeps running in tray")
-            self.tray.start(
+            started = is_tray_supported() and self.tray.start(
                 self.speed_runner.state,
                 self._active_iface_name,
                 self._active_iface_kind,
             )
+            if not started:
+                self._tray_enabled = False
+                self.tray_var.set(False)
+                self.tray_hint_var.set("System tray unavailable on this desktop")
+                return
+            self._tray_enabled = True
+            self.tray_hint_var.set("Closing or minimizing keeps running in tray")
         else:
+            self._tray_enabled = False
             self.tray_hint_var.set("Closing window exits app")
             self.tray.stop()
 
