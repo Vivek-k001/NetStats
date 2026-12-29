@@ -5,7 +5,7 @@
 <h1 align="center">NetStats</h1>
 
 <p align="center">
-  A fast, lightweight desktop speed test app for Windows. Click <b>Start</b> to check your download, upload, ping, ISP, and nearest node.
+  A fast, lightweight desktop speed test app for Windows, Linux, and macOS. Click <b>Start</b> to check your download, upload, ping, ISP, and nearest node.
 </p>
 
 <p align="center">
@@ -20,10 +20,14 @@
 - Shows your **ISP**, location, and nearest server node
 - Auto-detects **Wi-Fi** / **Ethernet** (including USB tethering) with an interface switcher
 - Optional System Tray background mode
-- Matches your Windows Dark or Light system theme automatically
+- Matches your system Dark or Light theme automatically
 
-## Windows EXE Download
+## Download
 
-- [**Download NetStats.exe**](https://github.com/Vivek-k001/NetStats/releases/latest/download/NetStats.exe) — Standalone Windows EXE
+Download the latest build for your platform or view all versions on the [Releases](https://github.com/Vivek-k001/NetStats/releases/latest) page:
 
-All releases are available on the [Releases](https://github.com/Vivek-k001/NetStats/releases/latest) page.
+| Platform | Download | How to run |
+| --- | --- | --- |
+| **Windows** | [**`NetStats.exe`**](https://github.com/Vivek-k001/NetStats/releases/latest/download/NetStats.exe) | Double-click `NetStats.exe` |
+| **Linux (Ubuntu)** | [**`NetStats-Linux.tar.gz`**](https://github.com/Vivek-k001/NetStats/releases/latest/download/NetStats-Linux.tar.gz) | Run `tar -xzf NetStats-Linux.tar.gz && ./NetStats` |
+| **macOS** | [**`NetStats-macOS.dmg`**](https://github.com/Vivek-k001/NetStats/releases/latest/download/NetStats-macOS.dmg) | Open `.dmg` and drag `NetStats.app` to Applications |
